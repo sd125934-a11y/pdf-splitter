@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>PDF Splitter</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f4f4;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      min-height: 100vh;
+      margin: 0;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+    h1 {
+      color: #333;
+      text-align: center;
+    }
+    input {
+      margin: 20px 0;
+    }
+    .actions {
+      display: flex;
+      gap: 15px;
+      flex-wrap: wrap;
+      margin: 15px 0;
+      justify-content: center;
+    }
+    button, a {
+      background: #4CAF50;
+      color: white;
+      padding: 10px 14px;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 14px;
+      white-space: nowrap;
+      border: none;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button:hover, a:hover {
+      background: #45a049;
+    }
+    .downloads {
+      margin-top: 20px;
+      display: none; /* hidden until "View All" clicked */
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+    }
+    @media (max-width: 600px) {
+      button, a {
+        font-size: 12px;
+        padding: 8px 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1>PDF Splitter (30 Pages Each)</h1>
+  <input type="file" id="pdfUpload" accept="application/pdf">
+  
+  <div class="actions" id="actions" style="display:none;">
+    <button id="downloadAll">Download All</button>
+    <button id="viewAll">View All</button>
+  </div>
+
+  <div class="downloads" id="downloads"></div>
+
+  <!-- pdf-lib & jszip -->
+  <script src="https://unpkg.com/pdf-lib/dist/pdf-lib.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script>
+    const fileInput = document.getElementById('pdfUpload');
+    const downloadsDiv = document.getElementById('downloads');
+    const actionsDiv = document.getElementById('actions');
+    const downloadAllBtn = document.getElementById('downloadAll');
+    const viewAllBtn = document.getElementById('viewAll');
+
+    let parts = []; // store blobs for zip
+    let fileName = "document";
+
+    fileInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      fileName = file.name.replace(/\.pdf$/i, "");
+      const arrayBuffer = await file.arrayBuffer();
+      const pdfDoc = await PDFLib.PDFDocument.load(arrayBuffer);
+
+      const totalPages = pdfDoc.getPageCount();
+      const chunkSize = 30; // split size
+      const totalChunks = Math.ceil(totalPages / chunkSize);
+
+      downloadsDiv.innerHTML = "";
+      parts = [];
+
+      for (let i = 0; i < totalChunks; i++) {
+        const start = i * chunkSize;
+        const end = Math.min((i + 1) * chunkSize, totalPages);
+
+        const newPdf = await PDFLib.PDFDocument.create();
+        const copiedPages = await newPdf.copyPages(pdfDoc, Array.from({length: end - start}, (_, k) => k + start));
+        copiedPages.forEach(p => newPdf.addPage(p));
+
+        const pdfBytes = await newPdf.save();
+        const blob = new Blob([pdfBytes], { type: "application/pdf" });
+        const url = URL.createObjectURL(blob);
+
+        parts.push({ blob, filename: `${fileName}_part_${i+1}.pdf` });
+
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${fileName}_part_${i+1}.pdf`;
+        link.textContent = `Part ${i+1} (${end - start} pages)`;
+        downloadsDiv.appendChild(link);
+      }
+
+      actionsDiv.style.display = "flex";
+      downloadsDiv.style.display = "none"; // keep hidden until "View All"
+    });
+
+    downloadAllBtn.addEventListener('click', async () => {
+      if (parts.length === 0) return;
+
+      const zip = new JSZip();
+      parts.forEach(p => zip.file(p.filename, p.blob));
+      const content = await zip.generateAsync({ type: "blob" });
+
+      const url = URL.createObjectURL(content);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${fileName}_split.zip`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    viewAllBtn.addEventListener('click', () => {
+      downloadsDiv.style.display = downloadsDiv.style.display === "none" ? "flex" : "none";
+      viewAllBtn.textContent = downloadsDiv.style.display === "none" ? "View All" : "Hide All";
+    });
+  </script>
+</body>
+</html>
